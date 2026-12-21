@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>컨디션 조사</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 560px; margin: 40px auto; padding: 0 20px; line-height: 1.6; color: #222; }
+fieldset { border: 1px solid #bbb; padding: 16px; }
+label { display: inline-block; margin: 4px; cursor: pointer; }
+label span { display: inline-block; padding: 8px 16px; border: 1px solid #aaa; border-radius: 4px; }
+label input { margin-right: 4px; }
+label input:checked + span { background: #e4e4e4; border-color: #333; font-weight: bold; }
+button { margin-top: 16px; padding: 8px 22px; font: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+table { width: 100%; border-collapse: collapse; }
+td, th { padding: 8px; border-bottom: 1px solid #ddd; text-align: left; }
+#status { min-height: 1.6em; }
+</style>
+</head>
+<body>
+<main>
+<h1>컨디션 조사</h1>
+<form id="form">
+<fieldset>
+<legend>오늘 컨디션 선택</legend>
+<label><input type="radio" name="choice" value="맑음" required><span>맑음</span></label>
+<label><input type="radio" name="choice" value="흐림"><span>흐림</span></label>
+<label><input type="radio" name="choice" value="비"><span>비</span></label>
+</fieldset>
+<button id="save" type="submit" disabled>저장</button>
+</form>
+<p id="status" role="status">불러오는 중...</p>
+<h2>항목별 합계</h2>
+<ul id="totals"></ul>
+<h2>저장된 목록</h2>
+<table><thead><tr><th scope="col">컨디션</th><th scope="col">저장 시간</th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+const api = 'https://snlpitjmhpduyuuvousi.supabase.co/rest/v1/conditions';
+const headers = { apikey: 'sb_publishable_e4FIj-0f-PsM2Kyo_wZ16g_hQFs5nXA' };
+const choices = ['맑음', '흐림', '비'];
+const form = document.querySelector('#form');
+const save = document.querySelector('#save');
+const status = document.querySelector('#status');
+const totals = document.querySelector('#totals');
+const rows = document.querySelector('#rows');
+
+async function request(url, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: { ...headers, ...options.headers },
+    cache: 'no-store'
+  });
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  return response;
+}
+
+async function load() {
+  const data = [];
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const response = await request(api + '?select=id,choice,created_at&order=created_at.desc,id.desc&limit=' + pageSize + '&offset=' + offset);
+    const page = await response.json();
+    data.push(...page);
+    if (page.length < pageSize) break;
+  }
+  const counts = Object.fromEntries(choices.map(choice => [choice, 0]));
+  for (const entry of data) counts[entry.choice]++;
+  totals.replaceChildren(...choices.map(choice => {
+    const li = document.createElement('li');
+    li.textContent = choice + ': ' + counts[choice] + '건';
+    return li;
+  }));
+  rows.replaceChildren(...data.map(entry => {
+    const row = document.createElement('tr');
+    row.insertCell().textContent = entry.choice;
+    row.insertCell().textContent = new Date(entry.created_at).toLocaleString('ko-KR');
+    return row;
+  }));
+  status.textContent = data.length + '건 불러왔습니다.';
+}
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (save.disabled) return;
+  const choice = new FormData(form).get('choice');
+  if (!choices.includes(choice)) return;
+  save.disabled = true;
+  status.textContent = '저장 중...';
+  try {
+    await request(api, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ choice })
+    });
+    form.reset();
+  } catch {
+    status.textContent = '저장에 실패했습니다. 새로고침하여 확인해 주세요.';
+    save.disabled = false;
+    return;
+  }
+  try {
+    await load();
+    status.textContent = '저장되었습니다.';
+  } catch {
+    status.textContent = '저장되었습니다. 목록을 보려면 새로고침해 주세요.';
+  } finally {
+    save.disabled = false;
+  }
+});
+
+load().catch(() => {
+  status.textContent = '목록을 불러오지 못했습니다. 새로고침해 주세요.';
+}).finally(() => { save.disabled = false; });
+</script>
+</main>
+</body>
+</html>
+
